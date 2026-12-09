@@ -108,7 +108,6 @@ def prepare_dataset(source, output, val_fraction, gap):
         ))
 
     config = output / "dataset.yaml"
-    # An absolute path lets training locate the images from any working directory.
     config.write_text(
         f"path: {json.dumps(output.resolve().as_posix(), ensure_ascii=False)}\n"
         "train: images/train\n"
