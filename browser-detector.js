@@ -76,11 +76,46 @@ function overlap([ax, ay, aw, ah], [bx, by, bw, bh]) {
     return intersection / (aw * ah + bw * bh - intersection);
 }
 
-function matchScore(track, box, frame) {
-    const [x, y, w, h] = track.box;
+function predictBox(track, frame) {
+    const [x, y, width, height] = track.box;
     const elapsed = frame - track.frame;
-    const predicted = [x + track.vx * elapsed, y + track.vy * elapsed, w, h];
-    return Math.max(overlap(predicted, box), overlap(track.box, box) * 0.75);
+    return [x + track.vx * elapsed, y + track.vy * elapsed, width, height];
+}
+
+function matchScore(track, box, frame) {
+    const predicted = predictBox(track, frame);
+    const [px, py, pw, ph] = predicted;
+    const [x, y, width, height] = box;
+    const iou = Math.max(overlap(predicted, box), overlap(track.box, box) * 0.75);
+    const widthRatio = Math.min(width, pw) / Math.max(width, pw);
+    const heightRatio = Math.min(height, ph) / Math.max(height, ph);
+    if (widthRatio < 0.55 || heightRatio < 0.55) return iou;
+
+    const dx = (x + width / 2 - px - pw / 2) / Math.max(width, pw);
+    const dy = (y + height / 2 - py - ph / 2) / Math.max(height, ph);
+    const distance = Math.hypot(dx, dy);
+    const distanceLimit = track.hits > 1 ? 1.1 : 1.5;
+    if (distance > distanceLimit) return iou;
+    return Math.max(iou, 0.48 - 0.13 * distance);
+}
+
+function updateTrack(prior, detection, frame, ids) {
+    const elapsed = frame - prior.frame;
+    const [x, y, w, h] = detection.box;
+    const [oldX, oldY, oldW, oldH] = prior.observed;
+    const vx = ((x + w / 2) - (oldX + oldW / 2)) / elapsed;
+    const vy = ((y + h / 2) - (oldY + oldH / 2)) / elapsed;
+    const predicted = predictBox(prior, frame);
+    const weight = prior.hits > 1 ? 0.8 : 1;
+    return {
+        id: prior.id ?? ids.next++,
+        box: detection.box.map((value, index) => weight * value + (1 - weight) * predicted[index]),
+        observed: detection.box,
+        frame,
+        hits: prior.hits + 1,
+        vx: prior.hits > 1 ? 0.7 * vx + 0.3 * prior.vx : vx,
+        vy: prior.hits > 1 ? 0.7 * vy + 0.3 * prior.vy : vy
+    };
 }
 
 export function linkDetections(detections, previous, frame, ids) {
@@ -106,19 +141,21 @@ export function linkDetections(detections, previous, frame, ids) {
     for (const [index, detection] of detections.entries()) {
         const prior = assigned.get(index);
         if (prior) {
-            const elapsed = frame - prior.frame;
-            current.push({
-                id: prior.id ?? ids.next++, box: detection.box, frame, hits: prior.hits + 1,
-                vx: (detection.box[0] - prior.box[0]) / elapsed,
-                vy: (detection.box[1] - prior.box[1]) / elapsed
-            });
+            current.push(updateTrack(prior, detection, frame, ids));
         } else if (detection.score >= startScore) {
-            current.push({ id: null, box: detection.box, frame, hits: 1, vx: 0, vy: 0 });
+            current.push({
+                id: null, box: detection.box, observed: detection.box, frame, hits: 1, vx: 0, vy: 0
+            });
         }
     }
     const missed = previous.filter(track => !used.has(track) && frame - track.frame < (track.hits > 1 ? 6 : 2));
-    return {
-        visible: current.map(track => ({ id: track.id, box: track.box })),
-        active: [...current, ...missed]
-    };
+    const visible = current.map(track => ({ id: track.id, box: track.box }));
+    for (const track of missed) {
+        if (track.hits < 3 || frame - track.frame > 2) continue;
+        const box = predictBox(track, frame);
+        if (!visible.some(other => overlap(box, other.box) > 0.25)) {
+            visible.push({ id: track.id, box });
+        }
+    }
+    return { visible, active: [...current, ...missed] };
 }

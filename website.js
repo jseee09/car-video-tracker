@@ -1,4 +1,4 @@
-import { linkDetections, loadDetector } from "./browser-detector.js";
+import { linkDetections, loadDetector } from "./browser-detector.js?v=motion";
 
 const form = document.querySelector("form");
 const input = document.querySelector("#video");
