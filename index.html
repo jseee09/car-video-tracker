@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Car Video Tracker</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #f2f5fa; color: #15243a; font: 16px/1.5 system-ui, sans-serif; }
+        main { width: min(100% - 2rem, 40rem); margin: clamp(2rem, 9vh, 6rem) auto; }
+        h1 { font-size: clamp(2rem, 7vw, 3rem); line-height: 1.1; margin: 0; }
+        p, small { color: #43536a; }
+        form { display: grid; gap: .75rem; padding: 1.5rem; background: white; border: 1px solid #dce3ee; border-radius: .75rem; }
+        label { font-weight: 650; }
+        input { font: inherit; max-width: 100%; }
+        button, .download { justify-self: start; width: fit-content; border: 0; border-radius: .4rem; padding: .65rem 1rem; background: #1747b1; color: white; font: inherit; font-weight: 650; cursor: pointer; text-decoration: none; }
+        button:disabled { opacity: .65; cursor: wait; }
+        #status { margin: 0; }
+        #status:empty { display: none; }
+        #result { width: 100%; margin: 1rem 0; background: #15243a; border-radius: .5rem; }
+    </style>
+    <script defer src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+    <script type="module" src="./website.js"></script>
+</head>
+<body>
+    <main>
+        <h1>Car Video Tracker</h1>
+        <p>Choose a video to add boxes and tracking IDs to cars. Your video stays on your device.</p>
+        <form>
+            <label for="video">Choose a video</label>
+            <input type="file" id="video" accept="video/*,.mp4,.webm,.mov" aria-describedby="format" required>
+            <small id="format">MP4 or WebM recommended. Keep this tab open while it runs.</small>
+            <button type="submit">Track cars</button>
+            <p id="status" role="status"></p>
+        </form>
+        <video id="result" controls playsinline hidden></video>
+        <a class="download" id="download" hidden>Download tracked video</a>
+    </main>
+</body>
+</html>

@@ -1,8 +1,10 @@
 # Car Video Tracker
 
-Upload a video in your browser and download a copy with boxes and tracking IDs drawn on the cars. YOLO11n detects the cars in each frame and ByteTrack gives them IDs as they move.
+[Open the website](https://jseee09.github.io/car-video-tracker/), choose a video, and click **Track cars**. When it finishes, preview or download the tracked video. The site uses TensorFlow.js to detect cars in your browser. Your video stays on your device. The download is silent.
 
-## Run on Windows
+The Python version below uses YOLO11n and ByteTrack and supports training with the Kaggle dataset.
+
+## Run the Python version on Windows
 
 1. Install Python 3.12 and open this folder in VS Code.
 2. Run these commands in the PowerShell terminal.
