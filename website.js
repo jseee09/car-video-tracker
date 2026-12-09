@@ -7,9 +7,37 @@ const status = document.querySelector("#status");
 const result = document.querySelector("#result");
 const download = document.querySelector("#download");
 const preview = document.querySelector("#preview");
+const controls = document.querySelector("#tracking-controls");
+const pause = document.querySelector("#pause");
+const finish = document.querySelector("#finish");
 const sampleRate = 10;
 let resultUrl;
 let model;
+let paused = false;
+let finishRequested = false;
+let resumeTracking;
+let trackingStatus;
+
+pause.addEventListener("click", () => {
+    paused = !paused;
+    pause.textContent = paused ? "Resume" : "Pause";
+    status.textContent = paused ? "Tracking paused." : trackingStatus;
+    if (!paused) resumeTracking?.();
+});
+
+finish.addEventListener("click", () => {
+    finishRequested = true;
+    pause.disabled = finish.disabled = true;
+    status.textContent = "Preparing the tracked section…";
+    resumeTracking?.();
+});
+
+async function waitWhilePaused() {
+    while (paused && !finishRequested) {
+        await new Promise(resolve => { resumeTracking = resolve; });
+    }
+    resumeTracking = undefined;
+}
 
 function waitForVideo(video, event, message) {
     return new Promise((resolve, reject) => {
@@ -35,7 +63,8 @@ async function seek(video, time) {
 
 async function analyse(video, canvas) {
     if (!model) {
-        status.textContent = "Loading the car detector…";
+        trackingStatus = "Loading the car detector…";
+        if (!paused) status.textContent = trackingStatus;
         try {
             model = await loadDetector();
         } catch (error) {
@@ -50,17 +79,23 @@ async function analyse(video, canvas) {
     const ids = { next: 1 };
     let active = [];
     for (let frame = 0; frame < frames; frame++) {
-        const started = performance.now();
+        await waitWhilePaused();
+        if (finishRequested) break;
         await seek(video, frame / sampleRate);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        if (finishRequested) break;
+        await waitWhilePaused();
+        if (finishRequested) break;
         const cars = await model(canvas);
+        await waitWhilePaused();
+        if (finishRequested) break;
         const linked = linkDetections(cars, active, frame, ids);
         active = linked.active;
         samples.push(linked.visible);
         draw(video, preview, previewContext, linked.visible);
-        status.textContent = `Tracking cars… ${(frame / sampleRate).toFixed(1)} / ${video.duration.toFixed(1)} s`;
-        const delay = 1000 / sampleRate - (performance.now() - started);
-        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+        trackingStatus = `Tracking cars… ${(frame / sampleRate).toFixed(1)} / ${video.duration.toFixed(1)} s`;
+        status.textContent = trackingStatus;
+        finish.disabled = false;
     }
     return samples;
 }
@@ -81,7 +116,7 @@ function draw(video, canvas, ctx, tracks) {
     }
 }
 
-async function record(video, canvas, samples) {
+async function record(video, canvas, samples, duration) {
     await seek(video, 0);
     const ctx = canvas.getContext("2d");
     const format = ["video/mp4;codecs=avc1", "video/webm;codecs=vp8", "video/webm"]
@@ -91,6 +126,15 @@ async function record(video, canvas, samples) {
     const stream = canvas.captureStream(30);
     let recorder;
     let frameCallback;
+    let recordingEnded;
+    const cutoffReached = new Promise(resolve => { recordingEnded = resolve; });
+    function checkCutoff(time) {
+        if (duration >= video.duration || time < duration) return false;
+        video.pause();
+        recordingEnded();
+        return true;
+    }
+    const onTimeUpdate = () => checkCutoff(video.currentTime);
     const nextFrame = video.requestVideoFrameCallback
         ? callback => video.requestVideoFrameCallback(callback)
         : callback => requestAnimationFrame(callback);
@@ -99,6 +143,7 @@ async function record(video, canvas, samples) {
         : callback => cancelAnimationFrame(callback);
     const redraw = (_, metadata) => {
         const time = metadata?.mediaTime ?? video.currentTime;
+        if (checkCutoff(time)) return;
         const index = Math.min(samples.length - 1, Math.floor(time * sampleRate));
         const following = samples[index + 1] ?? [];
         const fraction = Math.min(1, time * sampleRate - index);
@@ -124,16 +169,18 @@ async function record(video, canvas, samples) {
         recorder.start(1000);
         redraw();
         const ended = waitForVideo(video, "ended", "The video stopped responding during export.");
-        await Promise.all([video.play(), Promise.race([ended, saved])]);
+        video.addEventListener("timeupdate", onTimeUpdate);
+        await Promise.all([video.play(), Promise.race([ended, saved, cutoffReached])]);
         if (recorder.state !== "inactive") recorder.stop();
         const blob = await saved;
         if (!blob.size) throw new Error("The video could not be exported.");
         if (blob.type.startsWith("video/webm") && typeof window.ysFixWebmDuration === "function") {
             // MediaRecorder can leave WebM duration unset, preventing reliable scrubbing.
-            return await window.ysFixWebmDuration(blob, video.duration * 1000, undefined, { logger: false });
+            return await window.ysFixWebmDuration(blob, duration * 1000, undefined, { logger: false });
         }
         return blob;
     } finally {
+        video.removeEventListener("timeupdate", onTimeUpdate);
         if (frameCallback !== undefined) cancelFrame(frameCallback);
         video.pause();
         if (recorder && recorder.state !== "inactive") recorder.stop();
@@ -158,6 +205,11 @@ form.addEventListener("submit", async event => {
     download.hidden = true;
     input.disabled = true;
     submit.disabled = true;
+    paused = false;
+    finishRequested = false;
+    pause.textContent = "Pause";
+    pause.disabled = false;
+    finish.disabled = true;
 
     const sourceUrl = URL.createObjectURL(input.files[0]);
     const video = document.createElement("video");
@@ -180,9 +232,14 @@ form.addEventListener("submit", async event => {
         preview.height = canvas.height;
         draw(video, preview, preview.getContext("2d"), []);
         preview.hidden = false;
+        trackingStatus = "Starting tracking…";
+        status.textContent = trackingStatus;
+        controls.hidden = false;
         const samples = await analyse(video, canvas);
+        controls.hidden = true;
+        const duration = Math.min(video.duration, samples.length / sampleRate);
         status.textContent = "Exporting tracked video…";
-        const output = await record(video, canvas, samples);
+        const output = await record(video, canvas, samples, duration);
         resultUrl = URL.createObjectURL(output);
         result.src = resultUrl;
         preview.hidden = true;
@@ -196,6 +253,7 @@ form.addEventListener("submit", async event => {
     } catch (error) {
         status.textContent = error.message || "The video could not be processed.";
     } finally {
+        controls.hidden = true;
         video.removeAttribute("src");
         video.load();
         URL.revokeObjectURL(sourceUrl);

@@ -17,13 +17,15 @@
         button:disabled { opacity: .65; cursor: wait; }
         #status { margin: 0; }
         #status:empty { display: none; }
+        #tracking-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+        #tracking-controls button:disabled { cursor: default; }
         #preview { display: block; width: 100%; margin-top: 1rem; background: #15243a; border-radius: .5rem; }
         [hidden] { display: none !important; }
         #result { width: 100%; margin: 1rem 0; background: #15243a; border-radius: .5rem; }
     </style>
     <script defer src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/fix-webm-duration@1.0.6/fix-webm-duration.js"></script>
-    <script type="module" src="./website.js"></script>
+    <script type="module" src="./website.js?v=tracking-controls"></script>
 </head>
 <body>
     <main>
@@ -36,6 +38,10 @@
             <button type="submit">Track cars</button>
             <p id="status" role="status"></p>
         </form>
+        <div id="tracking-controls" hidden>
+            <button id="pause" type="button">Pause</button>
+            <button id="finish" type="button" disabled>Finish here</button>
+        </div>
         <canvas id="preview" aria-label="Live tracking preview" hidden></canvas>
         <video id="result" controls playsinline hidden></video>
         <a class="download" id="download" hidden>Download tracked video</a>
