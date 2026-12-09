@@ -1,4 +1,4 @@
-# Car Video Tracker
+# Shit Car Video Tracker
 
 [Open the website](https://jseee09.github.io/car-video-tracker/), choose a video, and click **Track cars**. When it finishes, preview or download the tracked video. The site uses TensorFlow.js to detect cars in your browser. Your video stays on your device. The download is silent.
 
