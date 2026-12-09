@@ -147,6 +147,10 @@ async function record(video, canvas, samples) {
         if (recorder.state !== "inactive") recorder.stop();
         const blob = await saved;
         if (!blob.size) throw new Error("The video could not be exported.");
+        if (format.startsWith("video/webm") && typeof window.ysFixWebmDuration === "function") {
+            // MediaRecorder can leave WebM duration unset, preventing reliable scrubbing.
+            return await window.ysFixWebmDuration(blob, video.duration * 1000, undefined, { logger: false });
+        }
         return blob;
     } finally {
         if (frameCallback !== undefined) cancelFrame(frameCallback);
