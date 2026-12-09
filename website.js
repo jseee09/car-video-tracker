@@ -1,4 +1,4 @@
-import { linkDetections, loadDetector } from "./browser-detector.js?v=motion";
+import { isCameraCut, linkDetections, loadDetector } from "./browser-detector.js?v=camera-cuts";
 
 const form = document.querySelector("form");
 const input = document.querySelector("#video");
@@ -77,6 +77,11 @@ async function analyse(video, canvas) {
     const frames = Math.ceil(video.duration * sampleRate);
     const samples = [];
     const ids = { next: 1 };
+    const thumbnail = document.createElement("canvas");
+    thumbnail.width = 24;
+    thumbnail.height = 16;
+    const thumbnailContext = thumbnail.getContext("2d", { willReadFrequently: true });
+    let previousShot;
     let active = [];
     for (let frame = 0; frame < frames; frame++) {
         await waitWhilePaused();
@@ -89,6 +94,10 @@ async function analyse(video, canvas) {
         const cars = await model(canvas);
         await waitWhilePaused();
         if (finishRequested) break;
+        thumbnailContext.drawImage(canvas, 0, 0, thumbnail.width, thumbnail.height);
+        const shot = thumbnailContext.getImageData(0, 0, thumbnail.width, thumbnail.height).data;
+        if (previousShot && isCameraCut(previousShot, shot)) active = [];
+        previousShot = shot;
         const linked = linkDetections(cars, active, frame, ids);
         active = linked.active;
         samples.push(linked.visible);
