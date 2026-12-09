@@ -159,3 +159,20 @@ export function linkDetections(detections, previous, frame, ids) {
     }
     return { visible, active: [...current, ...missed] };
 }
+
+
+export function isCameraCut(before, after) {
+    let totalDifference = 0;
+    let changedPixels = 0;
+    const pixels = before.length / 4;
+    for (let i = 0; i < before.length; i += 4) {
+        const difference = (
+            Math.abs(before[i] - after[i]) +
+            Math.abs(before[i + 1] - after[i + 1]) +
+            Math.abs(before[i + 2] - after[i + 2])
+        ) / 3;
+        totalDifference += difference;
+        if (difference >= 45) changedPixels++;
+    }
+    return changedPixels >= 0.55 * pixels && totalDifference >= 42 * pixels;
+}
