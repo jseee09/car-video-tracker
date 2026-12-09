@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Car Video Tracker</title>
+    <style>
+        body { margin: 0; background: #f2f5fa; color: #15243a; font: 16px/1.5 system-ui, sans-serif; }
+        main { max-width: 34rem; margin: 12vh auto 0; padding: 1.25rem; }
+        h1 { font-size: clamp(1.8rem, 6vw, 2.5rem); line-height: 1.1; margin: 0; }
+        p { color: #43536a; }
+        form { display: grid; gap: .75rem; padding: 1.5rem; background: white; border: 1px solid #dce3ee; border-radius: .75rem; }
+        label { font-weight: 650; }
+        small { color: #43536a; }
+        input { font: inherit; max-width: 100%; }
+        button { justify-self: start; border: 0; border-radius: .4rem; padding: .65rem 1rem; background: #1747b1; color: white; font: inherit; font-weight: 650; cursor: pointer; }
+        button:disabled { opacity: .65; cursor: wait; }
+        #status:empty { display: none; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Car Video Tracker</h1>
+        <p>Upload a video to add boxes and tracking IDs to the cars it detects.</p>
+        <form action="/track" method="post" enctype="multipart/form-data">
+            <label for="video">Choose a video</label>
+            <input type="file" id="video" name="video" accept=".mp4,.mov,.avi,.mkv" aria-describedby="formats" required>
+            <small id="formats">MP4, MOV, AVI or MKV under 200 MB</small>
+            <button type="submit">Track cars</button>
+            <p id="status" role="status"></p>
+        </form>
+    </main>
+    <script>
+        const form = document.querySelector("form");
+        const button = form.querySelector("button");
+        const status = document.querySelector("#status");
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            button.disabled = true;
+            status.textContent = "Tracking cars. Keep this tab open.";
+            try {
+                const response = await fetch(form.action, { method: "POST", body: new FormData(form) });
+                if (!response.ok) {
+                    if (response.status >= 500) throw new Error("Tracking failed. Check the terminal for details.");
+                    throw new Error(await response.text());
+                }
+                const url = URL.createObjectURL(await response.blob());
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = "tracked.mp4";
+                document.body.append(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 30000);
+                status.textContent = "Finished. Your download should start automatically.";
+            } catch (error) {
+                status.textContent = error.message;
+            } finally {
+                button.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
