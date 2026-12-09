@@ -15,6 +15,9 @@
         input { font: inherit; max-width: 100%; }
         button { justify-self: start; border: 0; border-radius: .4rem; padding: .65rem 1rem; background: #1747b1; color: white; font: inherit; font-weight: 650; cursor: pointer; }
         button:disabled { opacity: .65; cursor: wait; }
+        #preview, #result { width: 100%; margin-top: 1rem; border-radius: .5rem; background: #15243a; }
+        #download { display: block; margin-top: .75rem; }
+        [hidden] { display: none !important; }
         #status:empty { display: none; }
     </style>
 </head>
@@ -29,34 +32,75 @@
             <button type="submit">Track cars</button>
             <p id="status" role="status"></p>
         </form>
+        <img id="preview" alt="Live tracking preview" hidden>
+        <video id="result" controls playsinline hidden></video>
+        <a id="download" download="tracked.mp4" hidden>Download tracked video</a>
     </main>
     <script>
         const form = document.querySelector("form");
         const button = form.querySelector("button");
+        const input = form.querySelector("input");
         const status = document.querySelector("#status");
+        const preview = document.querySelector("#preview");
+        const result = document.querySelector("#result");
+        const download = document.querySelector("#download");
+        let resultUrl;
+
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
-            button.disabled = true;
-            status.textContent = "Tracking cars. Keep this tab open.";
+            const data = new FormData(form);
+            button.disabled = input.disabled = true;
+            status.textContent = "Opening video and loading the car detector…";
+            if (resultUrl) {
+                result.pause();
+                result.removeAttribute("src");
+                result.load();
+                URL.revokeObjectURL(resultUrl);
+            }
+            preview.hidden = result.hidden = download.hidden = true;
             try {
-                const response = await fetch(form.action, { method: "POST", body: new FormData(form) });
+                const response = await fetch("/track/live", { method: "POST", body: data });
                 if (!response.ok) {
                     if (response.status >= 500) throw new Error("Tracking failed. Check the terminal for details.");
                     throw new Error(await response.text());
                 }
-                const url = URL.createObjectURL(await response.blob());
-                const link = document.createElement("a");
-                link.href = url;
-                link.download = "tracked.mp4";
-                document.body.append(link);
-                link.click();
-                link.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 30000);
-                status.textContent = "Finished. Your download should start automatically.";
+
+                const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+                const parts = [];
+                let pending = "";
+                let finished = false;
+                try {
+                    while (true) {
+                        const { value, done } = await reader.read();
+                        if (done) break;
+                        const lines = (pending + value).split("\n");
+                        pending = lines.pop();
+                        for (const line of lines) {
+                            const update = JSON.parse(line);
+                            if (update.error) throw new Error(update.error);
+                            if (update.preview) {
+                                preview.src = `data:image/jpeg;base64,${update.preview}`;
+                                preview.hidden = false;
+                                status.textContent = `Tracking cars… ${update.time.toFixed(1)} s`;
+                            }
+                            if (update.exporting) status.textContent = "Preparing the download…";
+                            if (update.video) parts.push(Uint8Array.from(atob(update.video), char => char.charCodeAt(0)));
+                            if (update.done) finished = true;
+                        }
+                    }
+                } finally {
+                    await reader.cancel();
+                }
+                if (!finished || parts.length === 0) throw new Error("The video did not finish exporting.");
+                resultUrl = URL.createObjectURL(new Blob(parts, { type: "video/mp4" }));
+                result.src = download.href = resultUrl;
+                preview.hidden = true;
+                result.hidden = download.hidden = false;
+                status.textContent = "Tracking complete.";
             } catch (error) {
                 status.textContent = error.message;
             } finally {
-                button.disabled = false;
+                button.disabled = input.disabled = false;
             }
         });
     </script>

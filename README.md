@@ -1,8 +1,8 @@
 # Shit Car Video Tracker
 
-[Open the website](https://jseee09.github.io/car-video-tracker/), choose a video, and click **Track cars**. When it finishes, preview or download the tracked video. The site uses TensorFlow.js to detect cars in your browser. Your video stays on your device. The download is silent.
+[Open the website](https://jseee09.github.io/car-video-tracker/), choose a video, and click **Track cars**. Watch boxes and IDs appear in the live preview, then replay or download the finished video. The preview can run slower than the original video on slower devices.
 
-The Python version below uses YOLO11n and ByteTrack and supports training with the Kaggle dataset.
+GitHub Pages runs YOLO11n through ONNX Runtime in your browser. Your video stays on your device. The Python app uses YOLO11s and ByteTrack, processes every frame, and supports fine-tuning on the Kaggle dataset. Both versions export silent video. The website prefers MP4 and uses WebM if your browser cannot encode MP4.
 
 ## Run the Python version on Windows
 
@@ -15,9 +15,9 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe app.py
 ```
 
-3. Open [http://127.0.0.1:5000](http://127.0.0.1:5000), choose a video and click **Track cars**. Keep the terminal open until your download finishes.
+3. Open [http://127.0.0.1:5000](http://127.0.0.1:5000), choose a video and click **Track cars**. Keep the terminal open while the live preview runs and the download is prepared.
 
-The first upload downloads the pretrained model. The page runs on your computer and accepts MP4, MOV, AVI and MKV videos under 200 MB. The downloaded video is silent.
+The first upload downloads the pretrained model. The page accepts MP4, MOV, AVI and MKV videos under 200 MB and downloads an H.264 MP4.
 
 On macOS or Linux, use `python3 -m venv .venv` and replace `.\.venv\Scripts\python.exe` with `.venv/bin/python`.
 
@@ -31,4 +31,4 @@ python train.py
 python track.py "traffic.mp4" --weights runs/car_detector/weights/best.pt
 ```
 
-The training script prints the checkpoint path to pass after `--weights`. The browser page uses the pretrained model. The command-line tracker saves its video to `outputs/tracked.mp4` by default.
+The training script prints the checkpoint path to pass after `--weights`. Both upload pages use their pretrained models. The command-line tracker saves its video to `outputs/tracked.mp4` by default.

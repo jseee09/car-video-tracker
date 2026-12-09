@@ -1,10 +1,13 @@
+import { linkDetections, loadDetector } from "./browser-detector.js";
+
 const form = document.querySelector("form");
 const input = document.querySelector("#video");
 const submit = form.querySelector("button");
 const status = document.querySelector("#status");
 const result = document.querySelector("#result");
 const download = document.querySelector("#download");
-const sampleRate = 8;
+const preview = document.querySelector("#preview");
+const sampleRate = 10;
 let resultUrl;
 let model;
 
@@ -30,63 +33,34 @@ async function seek(video, time) {
     await ready;
 }
 
-function overlap([ax, ay, aw, ah], [bx, by, bw, bh]) {
-    const width = Math.max(0, Math.min(ax + aw, bx + bw) - Math.max(ax, bx));
-    const height = Math.max(0, Math.min(ay + ah, by + bh) - Math.max(ay, by));
-    const intersection = width * height;
-    return intersection / (aw * ah + bw * bh - intersection);
-}
-
-function linkDetections(detections, previous, frame, ids) {
-    const matches = [];
-    for (const [index, detection] of detections.entries()) {
-        for (const track of previous) {
-            const score = overlap(track.box, detection.bbox);
-            if (score >= 0.2) matches.push({ index, track, score });
-        }
-    }
-    matches.sort((a, b) => b.score - a.score);
-    const used = new Set();
-    const assigned = new Map();
-    for (const { index, track } of matches) {
-        if (used.has(track.id) || assigned.has(index)) continue;
-        used.add(track.id);
-        assigned.set(index, track.id);
-    }
-
-    const visible = detections.map((detection, index) => ({
-        id: assigned.get(index) ?? ids.next++,
-        box: detection.bbox,
-        frame
-    }));
-    const missed = previous.filter(track => !used.has(track.id) && frame - track.frame < 3);
-    return { visible, active: [...visible, ...missed] };
-}
-
 async function analyse(video, canvas) {
     if (!model) {
-        if (!window.cocoSsd) throw new Error("The detector could not load. Check your internet connection and try again.");
         status.textContent = "Loading the car detector…";
         try {
-            model = await window.cocoSsd.load({ base: "lite_mobilenet_v2" });
-        } catch {
+            model = await loadDetector();
+        } catch (error) {
+            console.error(error);
             throw new Error("The detector could not load. Check your internet connection and try again.");
         }
     }
     const ctx = canvas.getContext("2d");
+    const previewContext = preview.getContext("2d");
     const frames = Math.ceil(video.duration * sampleRate);
     const samples = [];
     const ids = { next: 1 };
     let active = [];
     for (let frame = 0; frame < frames; frame++) {
+        const started = performance.now();
         await seek(video, frame / sampleRate);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const predictions = await model.detect(canvas, 40, 0.35);
-        const cars = predictions.filter(prediction => prediction.class === "car");
+        const cars = await model(canvas);
         const linked = linkDetections(cars, active, frame, ids);
         active = linked.active;
         samples.push(linked.visible);
-        status.textContent = `Tracking cars… ${Math.round(100 * (frame + 1) / frames)}%`;
+        draw(video, preview, previewContext, linked.visible);
+        status.textContent = `Tracking cars… ${(frame / sampleRate).toFixed(1)} / ${video.duration.toFixed(1)} s`;
+        const delay = 1000 / sampleRate - (performance.now() - started);
+        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
     }
     return samples;
 }
@@ -96,7 +70,7 @@ function draw(video, canvas, ctx, tracks) {
     ctx.font = "bold 16px system-ui";
     ctx.lineWidth = 2;
     for (const { id, box: [x, y, width, height] } of tracks) {
-        const label = `Car #${id}`;
+        const label = id === null ? "Car" : `Car #${id}`;
         const labelY = Math.max(0, y - 22);
         ctx.strokeStyle = "#57e8af";
         ctx.strokeRect(x, y, width, height);
@@ -110,7 +84,7 @@ function draw(video, canvas, ctx, tracks) {
 async function record(video, canvas, samples) {
     await seek(video, 0);
     const ctx = canvas.getContext("2d");
-    const format = ["video/webm;codecs=vp8", "video/webm", "video/mp4"]
+    const format = ["video/mp4;codecs=avc1", "video/webm;codecs=vp8", "video/webm"]
         .find(candidate => MediaRecorder.isTypeSupported(candidate));
     if (!format) throw new Error("This browser cannot export the video. Try Chrome or Edge.");
 
@@ -126,7 +100,14 @@ async function record(video, canvas, samples) {
     const redraw = (_, metadata) => {
         const time = metadata?.mediaTime ?? video.currentTime;
         const index = Math.min(samples.length - 1, Math.floor(time * sampleRate));
-        draw(video, canvas, ctx, samples[index]);
+        const following = samples[index + 1] ?? [];
+        const fraction = Math.min(1, time * sampleRate - index);
+        const tracks = samples[index].map(track => {
+            const next = track.id === null ? undefined : following.find(item => item.id === track.id);
+            if (!next) return track;
+            return { id: track.id, box: track.box.map((value, i) => value + fraction * (next.box[i] - value)) };
+        });
+        draw(video, canvas, ctx, tracks);
         if (!video.ended) frameCallback = nextFrame(redraw);
     };
 
@@ -137,7 +118,7 @@ async function record(video, canvas, samples) {
             recorder.addEventListener("dataavailable", event => {
                 if (event.data.size) chunks.push(event.data);
             });
-            recorder.addEventListener("stop", () => resolve(new Blob(chunks, { type: format })), { once: true });
+            recorder.addEventListener("stop", () => resolve(new Blob(chunks, { type: recorder.mimeType || format })), { once: true });
             recorder.addEventListener("error", () => reject(new Error("The video could not be exported.")), { once: true });
         });
         recorder.start(1000);
@@ -147,7 +128,7 @@ async function record(video, canvas, samples) {
         if (recorder.state !== "inactive") recorder.stop();
         const blob = await saved;
         if (!blob.size) throw new Error("The video could not be exported.");
-        if (format.startsWith("video/webm") && typeof window.ysFixWebmDuration === "function") {
+        if (blob.type.startsWith("video/webm") && typeof window.ysFixWebmDuration === "function") {
             // MediaRecorder can leave WebM duration unset, preventing reliable scrubbing.
             return await window.ysFixWebmDuration(blob, video.duration * 1000, undefined, { logger: false });
         }
@@ -173,6 +154,7 @@ form.addEventListener("submit", async event => {
         URL.revokeObjectURL(resultUrl);
     }
     result.hidden = true;
+    preview.hidden = true;
     download.hidden = true;
     input.disabled = true;
     submit.disabled = true;
@@ -194,11 +176,16 @@ form.addEventListener("submit", async event => {
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(2, Math.round(video.videoWidth * scale / 2) * 2);
         canvas.height = Math.max(2, Math.round(video.videoHeight * scale / 2) * 2);
+        preview.width = canvas.width;
+        preview.height = canvas.height;
+        draw(video, preview, preview.getContext("2d"), []);
+        preview.hidden = false;
         const samples = await analyse(video, canvas);
         status.textContent = "Exporting tracked video…";
         const output = await record(video, canvas, samples);
         resultUrl = URL.createObjectURL(output);
         result.src = resultUrl;
+        preview.hidden = true;
         result.hidden = false;
         download.href = resultUrl;
         download.download = output.type.startsWith("video/mp4") ? "tracked.mp4" : "tracked.webm";
