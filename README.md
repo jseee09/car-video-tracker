@@ -2,6 +2,11 @@
 
 [Open the website](https://jseee09.github.io/car-video-tracker/), choose a video, and click **Track cars**. Watch boxes and IDs appear in the live preview, then replay or download the finished video. The preview can run slower than the original video on slower devices.
 
+While the website is tracking your video:
+
+- Click **Pause** to temporarily stop tracking. Click **Resume** to continue where you left off.
+- Click **Finish here** to stop early and export the portion tracked so far. You can do this while tracking is running or paused, once the button is enabled.
+
 GitHub Pages runs YOLO11n through ONNX Runtime in your browser. Your video stays on your device. The Python app uses YOLO11s and ByteTrack, processes every frame, and supports fine-tuning on the Kaggle dataset. Both versions export silent video. The website prefers MP4 and uses WebM if your browser cannot encode MP4.
 
 ## Run the Python version on Windows
